@@ -5,7 +5,7 @@ import { sendCommonEmail } from "../services/email.js";
 import User from "../models/User.js";
 export const register = async (req, res) => {
     try {
-        const { firstName, lastName, email, contactNumber, password, role = "user", } = req.body;
+        const { firstName, lastName, email, contactNumber, password, role, } = req.body;
         if (role !== "user" && role !== "player") {
             res.status(400).json({
                 success: false,

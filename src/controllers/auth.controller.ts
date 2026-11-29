@@ -16,7 +16,7 @@ export const register = async (
       email,
       contactNumber,
       password,
-      role = "user",
+      role,
     } = req.body;
 
     if (role !== "user" && role !== "player") {
