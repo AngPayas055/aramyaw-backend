@@ -285,7 +285,7 @@ export async function updatePlayer(req: AuthRequest, res: Response) {
       });
       return;
     }
-
+    player.jerseyNumber = values.jerseyNumber;
     await player.save();
 
     res.json({ player });

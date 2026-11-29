@@ -200,6 +200,7 @@ export async function updatePlayer(req, res) {
             });
             return;
         }
+        player.jerseyNumber = values.jerseyNumber;
         await player.save();
         res.json({ player });
     }
