@@ -124,45 +124,52 @@ function parsePlayer(
   };
 }
 
+async function getRosterWithPaymentStatus(team: {
+  _id: mongoose.Types.ObjectId;
+  season: mongoose.Types.ObjectId;
+  division: mongoose.Types.ObjectId;
+}) {
+  const players = await Player.find({ team: team._id }).sort({
+    createdAt: 1,
+  });
+
+  const accountIds = players.flatMap((player) =>
+    player.userAccount ? [player.userAccount] : [],
+  );
+
+  const payments = await PlayerPayment.find({
+    player: { $in: accountIds },
+    season: team.season,
+    division: team.division,
+  })
+    .sort({ active: -1, createdAt: -1, _id: -1 })
+    .select("player status")
+    .lean();
+
+  const latestPaymentByAccount = new Map<string, (typeof payments)[number]>();
+
+  for (const payment of payments) {
+    const accountId = String(payment.player);
+    if (!latestPaymentByAccount.has(accountId)) {
+      latestPaymentByAccount.set(accountId, payment);
+    }
+  }
+
+  return players.map((player) => ({
+    ...player.toObject(),
+    registrationPaymentStatus: player.userAccount
+      ? latestPaymentByAccount.get(String(player.userAccount))?.status ?? "unpaid"
+      : null,
+  }));
+}
+
 export async function listPlayers(req: AuthRequest, res: Response) {
   try {
     const team = await ownedTeam(req, res);
     if (!team) return;
 
-    const players = await Player.find({ team: team._id }).sort({
-      createdAt: 1,
-    });
-
-    const accountIds = players.flatMap((player) =>
-      player.userAccount ? [player.userAccount] : [],
-    );
-
-    const payments = await PlayerPayment.find({
-      player: { $in: accountIds },
-      season: team.season,
-      division: team.division,
-    })
-      .sort({ active: -1, createdAt: -1, _id: -1 })
-      .select("player status")
-      .lean();
-
-    const latestPaymentByAccount = new Map<string, (typeof payments)[number]>();
-
-    for (const payment of payments) {
-      const accountId = String(payment.player);
-      if (!latestPaymentByAccount.has(accountId)) {
-        latestPaymentByAccount.set(accountId, payment);
-      }
-    }
-
-    res.json({
-      players: players.map((player) => ({
-        ...player.toObject(),
-        registrationPaymentStatus: player.userAccount
-          ? latestPaymentByAccount.get(String(player.userAccount))?.status ?? "unpaid"
-          : null,
-      })),
-    });
+    const players = await getRosterWithPaymentStatus(team);
+    res.json({ players });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Failed to load players." });
@@ -328,10 +335,7 @@ export async function deletePlayer(req: AuthRequest, res: Response) {
   }
 }
 
-export async function listTeamPlayersForAdmin(
-  req: Request,
-  res: Response,
-) {
+export async function listTeamPlayersForAdmin(req: Request, res: Response) {
   try {
     const { seasonId, teamId } = req.params;
 
@@ -353,10 +357,7 @@ export async function listTeamPlayersForAdmin(
       return;
     }
 
-    const players = await Player.find({ team: team._id }).sort({
-      createdAt: 1,
-    });
-
+    const players = await getRosterWithPaymentStatus(team);
     res.json({ players });
   } catch (error) {
     console.error(error);
