@@ -6,7 +6,7 @@ const manilaDateFormat = new Intl.DateTimeFormat("sv-SE", {
     month: "2-digit",
     day: "2-digit",
 });
-function isValidBirthDate(value) {
+export function isValidBirthDate(value) {
     if (typeof value !== "string" ||
         !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) {
         return false;
@@ -22,7 +22,7 @@ export async function playerProfile(req, res) {
         return;
     }
     const filter = { _id: req.user.id, role: "player" };
-    const fields = "firstName lastName +birthDate";
+    const fields = "firstName lastName +birthDate identityVerifiedAt";
     let player;
     const verifiedPlayer = await Player.findOne({
         userAccount: req.user.id,
@@ -45,10 +45,18 @@ export async function playerProfile(req, res) {
             });
             return;
         }
-        player = await User.findOneAndUpdate(filter, { $set: { birthDate } }, { returnDocument: "after", includeResultMetadata: false }).select(fields);
+        player = await User.findOneAndUpdate({ ...filter, identityVerifiedAt: null }, { $set: { birthDate } }, { returnDocument: "after", includeResultMetadata: false }).select(fields);
     }
     else {
         player = await User.findOne(filter).select(fields);
+    }
+    if (!player &&
+        req.method === "PATCH" &&
+        await User.exists({ ...filter, identityVerifiedAt: { $ne: null } })) {
+        res.status(403).json({
+            message: "Only admins can edit a verified player's birthdate.",
+        });
+        return;
     }
     if (!player) {
         res.status(404).json({ message: "Player profile not found." });
@@ -59,7 +67,7 @@ export async function playerProfile(req, res) {
             firstName: verifiedPlayer?.firstName ?? player.firstName,
             lastName: verifiedPlayer?.lastName ?? player.lastName,
             birthDate: verifiedPlayer?.birthDate ?? player.birthDate ?? null,
-            identityLocked: Boolean(verifiedPlayer),
+            identityLocked: Boolean(verifiedPlayer || player.identityVerifiedAt),
         },
     });
 }

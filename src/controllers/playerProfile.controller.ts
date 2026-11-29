@@ -13,7 +13,7 @@ const manilaDateFormat = new Intl.DateTimeFormat("sv-SE", {
   day: "2-digit",
 });
 
-function isValidBirthDate(value: unknown): value is string {
+export function isValidBirthDate(value: unknown): value is string {
   if (
     typeof value !== "string" ||
     !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)
@@ -40,7 +40,7 @@ export async function playerProfile(
   }
 
   const filter = { _id: req.user.id, role: "player" as const };
-    const fields = "firstName lastName +birthDate";
+    const fields = "firstName lastName +birthDate identityVerifiedAt";
     let player: IUser | null;
 
     const verifiedPlayer = await Player.findOne({
@@ -68,14 +68,23 @@ export async function playerProfile(
       }
 
       player = await User.findOneAndUpdate(
-        filter,
+        { ...filter, identityVerifiedAt: null },
         { $set: { birthDate } },
         { returnDocument: "after", includeResultMetadata: false },
       ).select(fields);
     } else {
       player = await User.findOne(filter).select(fields);
     }
-
+  if (
+    !player &&
+    req.method === "PATCH" &&
+    await User.exists({ ...filter, identityVerifiedAt: { $ne: null } })
+  ) {
+    res.status(403).json({
+      message: "Only admins can edit a verified player's birthdate.",
+    });
+    return;
+  }
   if (!player) {
     res.status(404).json({ message: "Player profile not found." });
     return;
@@ -86,7 +95,7 @@ export async function playerProfile(
       firstName: verifiedPlayer?.firstName ?? player.firstName,
       lastName: verifiedPlayer?.lastName ?? player.lastName,
       birthDate: verifiedPlayer?.birthDate ?? player.birthDate ?? null,
-      identityLocked: Boolean(verifiedPlayer),
+      identityLocked: Boolean(verifiedPlayer || player.identityVerifiedAt),
     },
   });
 }

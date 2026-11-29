@@ -1,5 +1,8 @@
 import { Router } from "express";
-
+import {
+  listPlayerAccounts,
+  verifyPlayerAccount,
+} from "../controllers/adminPlayerAccount.controller.ts";
 import { getAdminDashboard } from "../controllers/admin.controller.ts";
 import { authenticateToken } from "../middleware/jwt.ts";
 import { requireAdmin } from "../middleware/requireAdmin.ts";
@@ -37,6 +40,20 @@ router.patch(
   authenticateToken,
   requireAdmin,
   reviewPlayerPayment,
+);
+
+router.get(
+  "/player-accounts",
+  authenticateToken,
+  requireAdmin,
+  listPlayerAccounts,
+);
+
+router.patch(
+  "/player-accounts/:accountId/verify",
+  authenticateToken,
+  requireAdmin,
+  verifyPlayerAccount,
 );
 
 export default router;

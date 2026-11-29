@@ -169,10 +169,8 @@ export async function reviewTeamJoinRequest(req, res) {
             };
         }
         if (status === "approved") {
-            const account = await User.findOne({
-                _id: joinRequest.player,
-                role: "player",
-            })
+            // Serialize roster creation with changes to the account identity.
+            const account = await User.findOneAndUpdate({ _id: joinRequest.player, role: "player" }, { $currentDate: { updatedAt: true } }, { returnDocument: "after", timestamps: false })
                 .select("firstName lastName +birthDate identityVerifiedAt identityVerifiedBy")
                 .session(session);
             if (!account?.birthDate) {
