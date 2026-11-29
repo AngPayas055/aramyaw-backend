@@ -5,7 +5,8 @@ export type TournamentFormat =
   | "single_round_robin"
   | "double_round_robin"
   | "single_elimination"
-  | "round_robin_playoffs";
+  | "round_robin_playoffs"
+  | "bracketing";
 
 export interface IDivision extends Document {
   season: Types.ObjectId;
@@ -97,6 +98,7 @@ const divisionSchema = new Schema<IDivision>(
         "single_round_robin",
         "double_round_robin",
         "single_elimination",
+        "bracketing",
         "round_robin_playoffs",
       ],
       required: true,

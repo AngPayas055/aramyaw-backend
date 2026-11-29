@@ -59,6 +59,7 @@ const divisionSchema = new Schema({
             "single_round_robin",
             "double_round_robin",
             "single_elimination",
+            "bracketing",
             "round_robin_playoffs",
         ],
         required: true,
