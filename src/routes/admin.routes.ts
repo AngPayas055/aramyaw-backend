@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  editPlayerAccount,
   listPlayerAccounts,
   verifyPlayerAccount,
 } from "../controllers/adminPlayerAccount.controller.ts";
@@ -54,6 +55,13 @@ router.patch(
   authenticateToken,
   requireAdmin,
   verifyPlayerAccount,
+);
+
+router.patch(
+  "/player-accounts/:accountId",
+  authenticateToken,
+  requireAdmin,
+  editPlayerAccount,
 );
 
 export default router;

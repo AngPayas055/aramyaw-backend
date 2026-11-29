@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { listPlayerAccounts, verifyPlayerAccount, } from "../controllers/adminPlayerAccount.controller.js";
+import { editPlayerAccount, listPlayerAccounts, verifyPlayerAccount, } from "../controllers/adminPlayerAccount.controller.js";
 import { getAdminDashboard } from "../controllers/admin.controller.js";
 import { authenticateToken } from "../middleware/jwt.js";
 import { requireAdmin } from "../middleware/requireAdmin.js";
@@ -12,4 +12,5 @@ router.get("/player-payments", authenticateToken, requireAdmin, listPendingPlaye
 router.patch("/player-payments/:paymentId/review", authenticateToken, requireAdmin, reviewPlayerPayment);
 router.get("/player-accounts", authenticateToken, requireAdmin, listPlayerAccounts);
 router.patch("/player-accounts/:accountId/verify", authenticateToken, requireAdmin, verifyPlayerAccount);
+router.patch("/player-accounts/:accountId", authenticateToken, requireAdmin, editPlayerAccount);
 export default router;
