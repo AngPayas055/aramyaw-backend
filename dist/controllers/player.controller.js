@@ -513,26 +513,6 @@ export async function listSeasonPlayersForAdmin(req, res) {
                 .lean(),
             Player.countDocuments(filters),
         ]);
-        const accountIds = rows.flatMap((player) => player.userAccount ? [player.userAccount] : []);
-        const divisionIds = rows.flatMap((player) => {
-            const division = teamsById.get(String(player.team))?.division;
-            return division ? [division._id] : [];
-        });
-        const payments = await PlayerPayment.find({
-            player: { $in: accountIds },
-            season: seasonId,
-            division: { $in: divisionIds },
-        })
-            .sort({ active: -1, createdAt: -1, _id: -1 })
-            .select("player division status")
-            .lean();
-        const latestPaymentByPlayerAndDivision = new Map();
-        for (const payment of payments) {
-            const key = `${payment.player}:${payment.division}`;
-            if (!latestPaymentByPlayerAndDivision.has(key)) {
-                latestPaymentByPlayerAndDivision.set(key, payment.status);
-            }
-        }
         res.json({
             total,
             divisions: [...divisions.values()],
@@ -540,9 +520,6 @@ export async function listSeasonPlayersForAdmin(req, res) {
                 const team = teamsById.get(String(player.team));
                 if (!team)
                     return [];
-                const registrationPaymentStatus = player.userAccount && team.division
-                    ? latestPaymentByPlayerAndDivision.get(`${player.userAccount}:${team.division._id}`) ?? "unpaid"
-                    : null;
                 return [{
                         ...player,
                         teamId: String(team._id),
