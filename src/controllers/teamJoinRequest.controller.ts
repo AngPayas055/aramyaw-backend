@@ -341,7 +341,7 @@ export async function listMyPlayerTeams(
       .sort({ name: 1 })
       .lean(),
     Player.find({ team: { $in: teamIds } })
-      .select("team firstName lastName jerseyNumber")
+      .select("team firstName lastName jerseyNumber userAccount")
       .sort({ lastName: 1, firstName: 1 })
       .lean(),
   ]);
@@ -351,12 +351,74 @@ export async function listMyPlayerTeams(
       ...team,
       players: players
         .filter((player) => String(player.team) === String(team._id))
-        .map(({ _id, firstName, lastName, jerseyNumber }) => ({
+        .map(({ _id, firstName, lastName, jerseyNumber, userAccount }) => ({
           _id,
           firstName,
           lastName,
           jerseyNumber,
+          isMe: String(userAccount) === String(req.user?.id),
         })),
     })),
   });
+}
+
+export async function updateMyJerseyNumber(
+  req: JoinRequest,
+  res: Response,
+): Promise<void> {
+  if (req.user?.role !== "player") {
+    res.status(403).json({ message: "Player access required." });
+    return;
+  }
+
+  const { teamId } = req.params;
+
+  if (!mongoose.isObjectIdOrHexString(teamId)) {
+    res.status(400).json({ message: "Invalid team ID." });
+    return;
+  }
+
+  const jerseyNumber: unknown = req.body?.jerseyNumber;
+
+  if (
+    jerseyNumber !== null &&
+    (typeof jerseyNumber !== "number" ||
+      !Number.isInteger(jerseyNumber) ||
+      jerseyNumber < 0 ||
+      jerseyNumber > 99)
+  ) {
+    res.status(400).json({ message: "Enter a whole number from 0 to 99." });
+    return;
+  }
+
+  try {
+    const player = await Player.findOneAndUpdate(
+      {
+        team: teamId,
+        userAccount: req.user.id,
+        playingStatus: { $nin: ["suspended", "banned"] },
+      },
+      jerseyNumber === null
+        ? { $unset: { jerseyNumber: 1 } }
+        : { $set: { jerseyNumber } },
+      { returnDocument: "after", runValidators: true },
+    ).select("jerseyNumber");
+
+    if (!player) {
+      res.status(404).json({
+        message: "You cannot edit your jersey number for this team.",
+      });
+      return;
+    }
+
+    res.json({
+      player: {
+        _id: player._id,
+        jerseyNumber: player.jerseyNumber ?? null,
+      },
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Could not save your jersey number." });
+  }
 }

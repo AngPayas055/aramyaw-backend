@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { listMyPlayerTeams } from "../controllers/teamJoinRequest.controller.ts";
+import { listMyPlayerTeams, updateMyJerseyNumber } from "../controllers/teamJoinRequest.controller.ts";
 import {
   forgotPassword,
   login,
@@ -29,4 +29,9 @@ router
   .get(authenticateToken, getMyPlayerPayment)
   .post(authenticateToken, submitPlayerPayment);
 
+router.patch(
+  "/player-teams/:teamId/jersey-number",
+  authenticateToken,
+  updateMyJerseyNumber,
+);
 export default router;

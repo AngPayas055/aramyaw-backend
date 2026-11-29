@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { listMyPlayerTeams } from "../controllers/teamJoinRequest.controller.js";
+import { listMyPlayerTeams, updateMyJerseyNumber } from "../controllers/teamJoinRequest.controller.js";
 import { forgotPassword, login, register, resetPassword, } from "../controllers/auth.controller.js";
 import { playerProfile } from "../controllers/playerProfile.controller.js";
 import { authenticateToken } from "../middleware/jwt.js";
@@ -16,4 +16,5 @@ router
     .route("/player-teams/:teamId/payments")
     .get(authenticateToken, getMyPlayerPayment)
     .post(authenticateToken, submitPlayerPayment);
+router.patch("/player-teams/:teamId/jersey-number", authenticateToken, updateMyJerseyNumber);
 export default router;
