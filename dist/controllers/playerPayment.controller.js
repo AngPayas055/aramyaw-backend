@@ -15,12 +15,13 @@ export async function submitPlayerPayment(req, res) {
         res.status(400).json({ message: "Invalid team ID." });
         return;
     }
-    if (method !== "gcash" && method !== "maya") {
-        res.status(400).json({ message: "Select GCash or Maya." });
+    if (method !== "gcash" && method !== "maya" && method !== "cash") {
+        res.status(400).json({ message: "Select GCash, Maya, or cash." });
         return;
     }
-    if (typeof referenceNumber !== "string" ||
-        !/^[A-Za-z0-9-]{6,100}$/.test(referenceNumber.trim())) {
+    if (method !== "cash" &&
+        (typeof referenceNumber !== "string" ||
+            !/^[A-Za-z0-9-]{6,100}$/.test(referenceNumber.trim()))) {
         res.status(400).json({ message: "Enter a valid payment reference number." });
         return;
     }
@@ -55,15 +56,20 @@ export async function submitPlayerPayment(req, res) {
         res.status(409).json({ message: "This division is free." });
         return;
     }
-    const reference = referenceNumber.trim().toUpperCase();
-    const existingTeamPayment = await Payment.exists({
-        method,
-        referenceNumber: reference,
-        active: true,
-    });
-    if (existingTeamPayment) {
-        res.status(409).json({ message: "This payment reference is already in use." });
-        return;
+    // Cash has no transfer reference. Use an internal reference for the unique index.
+    const reference = method === "cash"
+        ? `CASH-${new mongoose.Types.ObjectId().toHexString().toUpperCase()}`
+        : referenceNumber.trim().toUpperCase();
+    if (method !== "cash") {
+        const existingTeamPayment = await Payment.exists({
+            method,
+            referenceNumber: reference,
+            active: true,
+        });
+        if (existingTeamPayment) {
+            res.status(409).json({ message: "This payment reference is already in use." });
+            return;
+        }
     }
     try {
         await PlayerPayment.init();
@@ -113,7 +119,7 @@ export async function getMyPlayerPayment(req, res) {
         division: team.division,
     })
         .sort({ active: -1, createdAt: -1 })
-        .select("status expectedAmountCentavos rejectionReason")
+        .select("method status expectedAmountCentavos rejectionReason")
         .lean();
     res.set("Cache-Control", "no-store").json({ payment });
 }

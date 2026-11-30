@@ -6,7 +6,7 @@ const playerPaymentSchema = new Schema({
     division: { type: Schema.Types.ObjectId, ref: "Division", required: true },
     method: {
         type: String,
-        enum: ["gcash", "maya"],
+        enum: ["gcash", "maya", "cash"],
         required: true,
     },
     referenceNumber: {
