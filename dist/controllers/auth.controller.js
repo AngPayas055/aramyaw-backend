@@ -3,9 +3,48 @@ import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { sendCommonEmail } from "../services/email.js";
 import User from "../models/User.js";
+import { consumeSignupCode, isDuplicateKey, issueSignupCode, normalizeSignupEmail, } from "../services/signupCode.js";
+export const sendSignupCode = async (req, res) => {
+    const email = normalizeSignupEmail(req.body?.email);
+    if (!email) {
+        res.status(400).json({ success: false, message: "Enter a valid email address." });
+        return;
+    }
+    try {
+        if (await User.exists({ email })) {
+            res.status(409).json({ success: false, message: "Email is already registered." });
+            return;
+        }
+        const challenge = await issueSignupCode(email);
+        if (!challenge) {
+            res.status(429).json({
+                success: false,
+                message: "Please wait one minute between code requests.",
+            });
+            return;
+        }
+        try {
+            await sendCommonEmail([email], "Your Aramyaw BallClub verification code", `<p>Your verification code is <strong>${challenge.code}</strong>.</p>
+          <p>It expires in 10 minutes. If you didn't request it, you can ignore this email.</p>`);
+        }
+        catch (error) {
+            await challenge.discard();
+            throw error;
+        }
+        res.status(200).json({ success: true, message: "Verification code sent." });
+    }
+    catch (error) {
+        console.error("Signup code delivery error:", error);
+        res.status(503).json({
+            success: false,
+            message: "Could not send the verification code. Please try again.",
+        });
+    }
+};
 export const register = async (req, res) => {
     try {
-        const { firstName, lastName, email, contactNumber, password, role, } = req.body;
+        const { firstName, lastName, email: rawEmail, contactNumber, password, role, emailCode, } = req.body ?? {};
+        const email = normalizeSignupEmail(rawEmail);
         if (role !== "user" && role !== "player") {
             res.status(400).json({
                 success: false,
@@ -13,19 +52,23 @@ export const register = async (req, res) => {
             });
             return;
         }
-        if (!firstName ||
-            !lastName ||
+        if (typeof firstName !== "string" || !firstName.trim() ||
+            typeof lastName !== "string" || !lastName.trim() ||
             !email ||
-            !contactNumber ||
-            !password) {
+            typeof contactNumber !== "string" || !/^09\d{9}$/.test(contactNumber.trim()) ||
+            typeof password !== "string" || password.length < 8) {
             res.status(400).json({
                 success: false,
-                message: "All fields are required.",
+                message: "Enter valid signup details and a password of at least 8 characters.",
             });
             return;
         }
+        if (typeof emailCode !== "string" || !/^\d{6}$/.test(emailCode)) {
+            res.status(400).json({ success: false, message: "Enter the six-digit email code." });
+            return;
+        }
         const existingUser = await User.findOne({
-            email: email.toLowerCase(),
+            email,
         });
         if (existingUser) {
             res.status(409).json({
@@ -34,11 +77,18 @@ export const register = async (req, res) => {
             });
             return;
         }
+        if (!(await consumeSignupCode(email, emailCode))) {
+            res.status(400).json({
+                success: false,
+                message: "The code is incorrect, expired, or has reached its attempt limit. You can request a new code.",
+            });
+            return;
+        }
         const hashedPassword = await bcrypt.hash(password, 12);
         const user = await User.create({
             firstName,
             lastName,
-            email: email.toLowerCase(),
+            email,
             contactNumber,
             password: hashedPassword,
             role,
@@ -57,6 +107,10 @@ export const register = async (req, res) => {
         });
     }
     catch (error) {
+        if (isDuplicateKey(error)) {
+            res.status(409).json({ success: false, message: "Email is already registered." });
+            return;
+        }
         console.error("Register error:", error);
         res.status(500).json({
             success: false,

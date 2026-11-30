@@ -1,10 +1,11 @@
 import { Router } from "express";
 import { listMyPlayerTeams, updateMyJerseyNumber } from "../controllers/teamJoinRequest.controller.js";
-import { forgotPassword, login, register, resetPassword, } from "../controllers/auth.controller.js";
+import { forgotPassword, login, register, resetPassword, sendSignupCode, } from "../controllers/auth.controller.js";
 import { playerProfile } from "../controllers/playerProfile.controller.js";
 import { authenticateToken } from "../middleware/jwt.js";
 import { getMyPlayerPayment, submitPlayerPayment, } from "../controllers/playerPayment.controller.js";
 const router = Router();
+router.post("/register/send-code", sendSignupCode);
 router.post("/register", register);
 router.post("/login", login);
 router.post("/forgot-password", forgotPassword);

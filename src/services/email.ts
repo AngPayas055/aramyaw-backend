@@ -28,12 +28,5 @@ export const sendCommonEmail = async (to: string[], subject: string, body: strin
     }
   });
 
-  try {
-    const response = await sesClient.send(command);
-    console.log('Email sent!', response);
-    return response;
-  } catch (error) {
-    console.error('Error sending email:', error);
-    return error;
-  }
+  return sesClient.send(command);
 };

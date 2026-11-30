@@ -5,6 +5,7 @@ import {
   login,
   register,
   resetPassword,
+  sendSignupCode,
 } from "../controllers/auth.controller.ts";
 import { playerProfile } from "../controllers/playerProfile.controller.ts";
 import { authenticateToken } from "../middleware/jwt.ts";
@@ -15,6 +16,7 @@ import {
 
 const router = Router();
 
+router.post("/register/send-code", sendSignupCode);
 router.post("/register", register);
 router.post("/login", login);
 router.post("/forgot-password", forgotPassword);
