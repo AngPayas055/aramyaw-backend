@@ -39,7 +39,7 @@ export async function playerProfile(
   }
 
   const filter = { _id: req.user.id, role: "player" as const };
-  const fields = "firstName lastName +birthDate identityVerifiedAt";
+  const fields = "firstName lastName +birthDate identityVerifiedAt playingStatus suspensionUntil";
   let player: IUser | null;
 
   if (req.method === "PATCH") {
@@ -82,6 +82,8 @@ export async function playerProfile(
       lastName: player.lastName,
       birthDate: player.birthDate ?? null,
       identityLocked: Boolean(player.identityVerifiedAt),
+      playingStatus: player.playingStatus ?? "allowed",
+      suspensionUntil: player.playingStatus === "suspended" ? player.suspensionUntil : undefined,
     },
   });
 }
