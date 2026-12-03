@@ -4,6 +4,7 @@ import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { sendCommonEmail } from "../services/email.ts";
 import User from "../models/User.ts";
+import { isValidBirthDate } from "./playerProfile.controller.ts";
 
 import {
   consumeSignupCode,
@@ -69,6 +70,7 @@ export const register = async (
     const {
       firstName,
       lastName,
+      birthDate,
       email: rawEmail,
       contactNumber,
       password,
@@ -96,6 +98,11 @@ export const register = async (
         success: false,
         message: "Enter valid signup details and a password of at least 8 characters.",
       });
+      return;
+    }
+
+    if (!isValidBirthDate(birthDate)) {
+      res.status(400).json({ success: false, message: "Enter a valid birthday." });
       return;
     }
 
@@ -129,6 +136,7 @@ export const register = async (
     const user = await User.create({
       firstName,
       lastName,
+      birthDate,
       email,
       contactNumber,
       password: hashedPassword,

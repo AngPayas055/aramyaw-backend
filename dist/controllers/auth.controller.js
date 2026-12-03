@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import { sendCommonEmail } from "../services/email.js";
 import User from "../models/User.js";
+import { isValidBirthDate } from "./playerProfile.controller.js";
 import { consumeSignupCode, isDuplicateKey, issueSignupCode, normalizeSignupEmail, } from "../services/signupCode.js";
 export const sendSignupCode = async (req, res) => {
     const email = normalizeSignupEmail(req.body?.email);
@@ -43,7 +44,7 @@ export const sendSignupCode = async (req, res) => {
 };
 export const register = async (req, res) => {
     try {
-        const { firstName, lastName, email: rawEmail, contactNumber, password, role, emailCode, } = req.body ?? {};
+        const { firstName, lastName, birthDate, email: rawEmail, contactNumber, password, role, emailCode, } = req.body ?? {};
         const email = normalizeSignupEmail(rawEmail);
         if (role !== "user" && role !== "player") {
             res.status(400).json({
@@ -61,6 +62,10 @@ export const register = async (req, res) => {
                 success: false,
                 message: "Enter valid signup details and a password of at least 8 characters.",
             });
+            return;
+        }
+        if (!isValidBirthDate(birthDate)) {
+            res.status(400).json({ success: false, message: "Enter a valid birthday." });
             return;
         }
         if (typeof emailCode !== "string" || !/^\d{6}$/.test(emailCode)) {
@@ -88,6 +93,7 @@ export const register = async (req, res) => {
         const user = await User.create({
             firstName,
             lastName,
+            birthDate,
             email,
             contactNumber,
             password: hashedPassword,
