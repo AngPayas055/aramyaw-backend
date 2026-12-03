@@ -92,6 +92,7 @@ export const register = async (req, res) => {
             contactNumber,
             password: hashedPassword,
             role,
+            ...(role === "player" && { playingStatus: "allowed" }),
         });
         res.status(201).json({
             success: true,

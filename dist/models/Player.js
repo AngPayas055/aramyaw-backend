@@ -35,14 +35,10 @@ const playerSchema = new Schema({
     verificationStatus: {
         type: String,
         enum: ["unverified", "verified"],
-        default: "unverified",
-        required: true,
     },
     playingStatus: {
         type: String,
         enum: ["allowed", "suspended", "banned"],
-        default: "allowed",
-        required: true,
     },
     statusReason: {
         type: String,

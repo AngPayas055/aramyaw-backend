@@ -49,6 +49,11 @@ const userSchema = new Schema({
         select: false,
     },
     identityVerifiedAt: Date,
+    playingStatus: { type: String, enum: ["allowed", "suspended", "banned"] },
+    statusReason: { type: String, trim: true, maxlength: 500 },
+    suspensionUntil: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
+    statusUpdatedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    statusUpdatedAt: Date,
     identityVerifiedBy: {
         type: Schema.Types.ObjectId,
         ref: "User",
