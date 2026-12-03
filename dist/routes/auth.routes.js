@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { listMyPlayerTeams, updateMyJerseyNumber } from "../controllers/teamJoinRequest.controller.js";
 import { forgotPassword, login, register, resetPassword, sendSignupCode, } from "../controllers/auth.controller.js";
-import { playerProfile } from "../controllers/playerProfile.controller.js";
+import { managerProfile, playerProfile } from "../controllers/playerProfile.controller.js";
 import { authenticateToken } from "../middleware/jwt.js";
 import { getMyPlayerPayment, submitPlayerPayment, } from "../controllers/playerPayment.controller.js";
 const router = Router();
@@ -12,6 +12,8 @@ router.post("/forgot-password", forgotPassword);
 router.post("/reset-password", resetPassword);
 router.get("/player-profile", authenticateToken, playerProfile);
 router.patch("/player-profile", authenticateToken, playerProfile);
+router.get("/manager-profile", authenticateToken, managerProfile);
+router.patch("/manager-profile", authenticateToken, managerProfile);
 router.get("/player-teams", authenticateToken, listMyPlayerTeams);
 router
     .route("/player-teams/:teamId/payments")

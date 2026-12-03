@@ -7,7 +7,7 @@ import {
   resetPassword,
   sendSignupCode,
 } from "../controllers/auth.controller.ts";
-import { playerProfile } from "../controllers/playerProfile.controller.ts";
+import { managerProfile, playerProfile } from "../controllers/playerProfile.controller.ts";
 import { authenticateToken } from "../middleware/jwt.ts";
 import {
   getMyPlayerPayment,
@@ -24,6 +24,8 @@ router.post("/reset-password", resetPassword);
 
 router.get("/player-profile", authenticateToken, playerProfile);
 router.patch("/player-profile", authenticateToken, playerProfile);
+router.get("/manager-profile", authenticateToken, managerProfile);
+router.patch("/manager-profile", authenticateToken, managerProfile);
 router.get("/player-teams", authenticateToken, listMyPlayerTeams);
 
 router

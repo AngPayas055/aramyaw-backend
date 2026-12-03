@@ -29,17 +29,28 @@ export function isValidBirthDate(value: unknown): value is string {
   );
 }
 
-export async function playerProfile(
+export function playerProfile(req: ProfileRequest, res: Response) {
+  return accountProfile(req, res, "player");
+}
+
+export function managerProfile(req: ProfileRequest, res: Response) {
+  return accountProfile(req, res, "user");
+}
+
+async function accountProfile(
   req: ProfileRequest,
   res: Response,
+  role: "player" | "user",
 ): Promise<void> {
-  if (req.user?.role !== "player") {
-    res.status(403).json({ message: "Player access required." });
+  const isPlayer = role === "player";
+  if (req.user?.role !== role) {
+    res.status(403).json({ message: isPlayer ? "Player access required." : "Manager access required." });
     return;
   }
 
-  const filter = { _id: req.user.id, role: "player" as const };
-  const fields = "firstName lastName contactNumber +birthDate identityVerifiedAt playingStatus suspensionUntil";
+  const filter = { _id: req.user.id, role };
+  const basicFields = "firstName lastName contactNumber +birthDate";
+  const fields = isPlayer ? `${basicFields} identityVerifiedAt playingStatus suspensionUntil` : basicFields;
   let player: IUser | null;
 
   if (req.method === "PATCH") {
@@ -80,15 +91,16 @@ export async function playerProfile(
       return;
     }
 
-    const editsIdentity = updates.firstName !== undefined ||
-      updates.lastName !== undefined || updates.birthDate !== undefined;
+    const editsPlayerIdentity = isPlayer && (
+      updates.firstName !== undefined || updates.lastName !== undefined || updates.birthDate !== undefined
+    );
     player = await User.findOneAndUpdate(
-      editsIdentity ? { ...filter, identityVerifiedAt: null } : filter,
+      editsPlayerIdentity ? { ...filter, identityVerifiedAt: null } : filter,
       { $set: updates },
       { returnDocument: "after", includeResultMetadata: false },
     ).select(fields);
 
-    if (!player && editsIdentity &&
+    if (!player && editsPlayerIdentity &&
       await User.exists({ ...filter, identityVerifiedAt: { $ne: null } })) {
       res.status(403).json({
         message: "Only admins can edit a verified player's name or birthdate.",
@@ -100,7 +112,7 @@ export async function playerProfile(
   }
 
   if (!player) {
-    res.status(404).json({ message: "Player profile not found." });
+    res.status(404).json({ message: isPlayer ? "Player profile not found." : "Manager profile not found." });
     return;
   }
 
@@ -110,9 +122,11 @@ export async function playerProfile(
       lastName: player.lastName,
       contactNumber: player.contactNumber ?? "",
       birthDate: player.birthDate ?? null,
-      identityLocked: Boolean(player.identityVerifiedAt),
-      playingStatus: player.playingStatus ?? "allowed",
-      suspensionUntil: player.playingStatus === "suspended" ? player.suspensionUntil : undefined,
+      ...(isPlayer && {
+        identityLocked: Boolean(player.identityVerifiedAt),
+        playingStatus: player.playingStatus ?? "allowed",
+        suspensionUntil: player.playingStatus === "suspended" ? player.suspensionUntil : undefined,
+      }),
     },
   });
 }
