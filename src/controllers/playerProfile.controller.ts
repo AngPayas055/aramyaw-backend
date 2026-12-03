@@ -39,38 +39,66 @@ export async function playerProfile(
   }
 
   const filter = { _id: req.user.id, role: "player" as const };
-  const fields = "firstName lastName +birthDate identityVerifiedAt playingStatus suspensionUntil";
+  const fields = "firstName lastName contactNumber +birthDate identityVerifiedAt playingStatus suspensionUntil";
   let player: IUser | null;
 
   if (req.method === "PATCH") {
-    const birthDate = req.body?.birthDate;
+    const { firstName, lastName, birthDate, contactNumber } = req.body ?? {};
+    const updates: Partial<Pick<IUser, "firstName" | "lastName" | "birthDate" | "contactNumber">> = {};
 
-    if (!isValidBirthDate(birthDate)) {
+    for (const [field, value] of [["firstName", firstName], ["lastName", lastName]] as const) {
+      if (value === undefined) continue;
+      if (typeof value !== "string" || !value.trim()) {
+        res.status(400).json({ message: "Enter a valid first or last name." });
+        return;
+      }
+      updates[field] = value.trim();
+    }
+
+    if (birthDate !== undefined) {
+      if (!isValidBirthDate(birthDate)) {
+        res.status(400).json({
+          message: "Enter a valid birthdate in YYYY-MM-DD format that is today or earlier.",
+        });
+        return;
+      }
+      updates.birthDate = birthDate;
+    }
+
+    if (contactNumber !== undefined) {
+      if (typeof contactNumber !== "string" || !/^09\d{9}$/.test(contactNumber.trim())) {
+        res.status(400).json({ message: "Enter a valid Philippine mobile number." });
+        return;
+      }
+      updates.contactNumber = contactNumber.trim();
+    }
+
+    if (!Object.keys(updates).length) {
       res.status(400).json({
-        message: "Enter a valid birthdate in YYYY-MM-DD format that is today or earlier.",
+        message: "Provide at least one profile field to update.",
       });
       return;
     }
 
+    const editsIdentity = updates.firstName !== undefined ||
+      updates.lastName !== undefined || updates.birthDate !== undefined;
     player = await User.findOneAndUpdate(
-      { ...filter, identityVerifiedAt: null },
-      { $set: { birthDate } },
+      editsIdentity ? { ...filter, identityVerifiedAt: null } : filter,
+      { $set: updates },
       { returnDocument: "after", includeResultMetadata: false },
     ).select(fields);
+
+    if (!player && editsIdentity &&
+      await User.exists({ ...filter, identityVerifiedAt: { $ne: null } })) {
+      res.status(403).json({
+        message: "Only admins can edit a verified player's name or birthdate.",
+      });
+      return;
+    }
   } else {
     player = await User.findOne(filter).select(fields);
   }
 
-  if (
-    !player &&
-    req.method === "PATCH" &&
-    await User.exists({ ...filter, identityVerifiedAt: { $ne: null } })
-  ) {
-    res.status(403).json({
-      message: "Only admins can edit a verified player's birthdate.",
-    });
-    return;
-  }
   if (!player) {
     res.status(404).json({ message: "Player profile not found." });
     return;
@@ -80,6 +108,7 @@ export async function playerProfile(
     profile: {
       firstName: player.firstName,
       lastName: player.lastName,
+      contactNumber: player.contactNumber ?? "",
       birthDate: player.birthDate ?? null,
       identityLocked: Boolean(player.identityVerifiedAt),
       playingStatus: player.playingStatus ?? "allowed",
