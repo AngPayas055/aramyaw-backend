@@ -5,7 +5,7 @@ import User from "../models/User.ts";
 import { isValidBirthDate } from "./playerProfile.controller.ts";
 import Division from "../models/Division.ts";
 import Team from "../models/Team.ts";
-import { ageAt } from "./player.controller.ts";
+import { ageAt, accountStatusFields, parsePlayerStatus, playerAccountStatus } from "../services/playerStatus.ts";
 
 type AdminRequest = Request & { user?: { id: string } };
 
@@ -51,7 +51,7 @@ export async function listPlayerAccounts(req: Request, res: Response) {
   try {
     const [accounts, total] = await Promise.all([
       User.find(filter)
-        .select("firstName lastName email +birthDate identityVerifiedAt")
+        .select("firstName lastName email +birthDate " + accountStatusFields)
         .sort({ createdAt: -1, _id: -1 })
         .skip((page - 1) * pageSize)
         .limit(pageSize)
@@ -73,6 +73,7 @@ export async function listPlayerAccounts(req: Request, res: Response) {
         email: account.email,
         birthDate: account.birthDate,
         verified: Boolean(account.identityVerifiedAt),
+        ...playerAccountStatus(account),
         joinedTeam: joined.has(String(account._id)),
       })),
     });
@@ -121,18 +122,6 @@ export async function verifyPlayerAccount(req: AdminRequest, res: Response) {
       account.identityVerifiedBy ??= new mongoose.Types.ObjectId(reviewer);
       await account.save({ session });
 
-      await Player.updateMany(
-        { userAccount: account._id, firstName, lastName, birthDate },
-        {
-          $set: {
-            verificationStatus: "verified",
-            verifiedAt: account.identityVerifiedAt,
-            verifiedBy: account.identityVerifiedBy,
-          },
-        },
-        { session },
-      );
-
       return true;
     });
 
@@ -158,44 +147,49 @@ class PlayerAgeConflict extends Error {
   }
 }
 
-export async function editPlayerAccount(req: Request, res: Response) {
-  const { accountId } = req.params;
-  const { birthDate } = req.body ?? {};
-  const firstName =
-    typeof req.body?.firstName === "string" ? req.body.firstName.trim() : "";
-  const lastName =
-    typeof req.body?.lastName === "string" ? req.body.lastName.trim() : "";
-
-  if (
-    !mongoose.isObjectIdOrHexString(accountId) ||
-    !firstName ||
-    firstName.length > 80 ||
-    !lastName ||
-    lastName.length > 80 ||
-    !isValidBirthDate(birthDate)
-  ) {
-    res.status(400).json({ message: "Enter valid names and a birthdate." });
-    return;
+export async function savePlayerAccount(
+  accountId: mongoose.Types.ObjectId | string,
+  body: Record<string, unknown>,
+  reviewer?: string,
+) {
+  const status = body.verificationStatus !== undefined || body.playingStatus !== undefined
+    ? parsePlayerStatus(body)
+    : undefined;
+  if (status?.error) {
+    return { status: 400, body: { message: status.error } } as const;
+  }
+  if (status && !mongoose.isObjectIdOrHexString(reviewer)) {
+    return { status: 401, body: { message: "Please sign in again." } } as const;
   }
 
   try {
-    const result = await mongoose.connection.transaction(async (session) => {
+    return await mongoose.connection.transaction(async (session) => {
       const account = await User.findOne({ _id: accountId, role: "player" })
-        .select("firstName lastName +birthDate identityVerifiedAt identityVerifiedBy")
+        .select("firstName lastName +birthDate " + accountStatusFields)
         .session(session);
 
       if (!account) {
-        return {
-          status: 404,
-          body: { message: "Player account not found." },
-        };
+        return { status: 404, body: { message: "Player account not found." } } as const;
+      }
+
+      const firstName = body.firstName === undefined ? account.firstName
+        : typeof body.firstName === "string" ? body.firstName.trim() : "";
+      const lastName = body.lastName === undefined ? account.lastName
+        : typeof body.lastName === "string" ? body.lastName.trim() : "";
+      const birthDate = body.birthDate === undefined ? account.birthDate : body.birthDate;
+
+      if (
+        !firstName || firstName.length > 80 ||
+        !lastName || lastName.length > 80 ||
+        ((birthDate !== undefined || status?.values?.verificationStatus === "verified") &&
+          !isValidBirthDate(birthDate))
+      ) {
+        return { status: 400, body: { message: "Enter valid names and a birthdate." } } as const;
       }
 
       const birthDateChanged = account.birthDate !== birthDate;
-      const identityChanged =
-        account.firstName !== firstName ||
-        account.lastName !== lastName ||
-        birthDateChanged;
+      const identityChanged = account.firstName !== firstName ||
+        account.lastName !== lastName || birthDateChanged;
 
       if (identityChanged) {
         account.set({
@@ -205,44 +199,41 @@ export async function editPlayerAccount(req: Request, res: Response) {
           identityVerifiedAt: undefined,
           identityVerifiedBy: undefined,
         });
-        await account.save({ session });
+      }
 
-        if (birthDateChanged) {
-          const teamIds = await Player.distinct("team", {
-            userAccount: account._id,
-          }).session(session);
+      if (status?.values) {
+        const now = new Date();
+        const admin = new mongoose.Types.ObjectId(reviewer);
+        const { verificationStatus, ...playing } = status.values;
+        if (verificationStatus === "verified") {
+          account.identityVerifiedAt ??= now;
+          account.identityVerifiedBy ??= admin;
+        } else {
+          account.identityVerifiedAt = undefined;
+          account.identityVerifiedBy = undefined;
+        }
+        account.set({ ...playing, statusUpdatedBy: admin, statusUpdatedAt: now });
+      }
 
-          const divisionIds = await Team.distinct("division", {
-            _id: { $in: teamIds },
-          }).session(session);
+      await account.save({ session });
 
-          const divisions = await Division.find({
-            _id: { $in: divisionIds },
-          }).session(session);
-
-          for (const division of divisions) {
-            const age = ageAt(birthDate, division.ageCutoffDate ?? new Date());
-
-            if (
-              (division.minAge != null && age < division.minAge) ||
-              (division.maxAge != null && age > division.maxAge)
-            ) {
-              throw new PlayerAgeConflict(division.name);
-            }
+      if (birthDateChanged && typeof birthDate === "string") {
+        const teamIds = await Player.distinct("team", { userAccount: account._id }).session(session);
+        const divisionIds = await Team.distinct("division", { _id: { $in: teamIds } }).session(session);
+        const divisions = await Division.find({ _id: { $in: divisionIds } }).session(session);
+        for (const division of divisions) {
+          const age = ageAt(birthDate, division.ageCutoffDate ?? new Date());
+          if ((division.minAge != null && age < division.minAge) ||
+              (division.maxAge != null && age > division.maxAge)) {
+            throw new PlayerAgeConflict(division.name);
           }
         }
+      }
 
+      if (identityChanged) {
         await Player.updateMany(
           { userAccount: account._id },
-          {
-            $set: {
-              firstName,
-              lastName,
-              birthDate,
-              verificationStatus: "unverified",
-            },
-            $unset: { verifiedAt: 1, verifiedBy: 1 },
-          },
+          { $set: { firstName, lastName, birthDate } },
           { session },
         );
       }
@@ -256,18 +247,30 @@ export async function editPlayerAccount(req: Request, res: Response) {
             lastName: account.lastName,
             birthDate: account.birthDate,
             verified: Boolean(account.identityVerifiedAt),
+            ...playerAccountStatus(account),
           },
         },
-      };
+      } as const;
     });
-
-    res.status(result.status).json(result.body);
   } catch (error) {
     if (error instanceof PlayerAgeConflict) {
-      res.status(409).json({ message: error.message });
-      return;
+      return { status: 409, body: { message: error.message } } as const;
     }
+    throw error;
+  }
+}
 
+export async function editPlayerAccount(req: AdminRequest, res: Response) {
+  const { accountId } = req.params;
+  if (typeof accountId !== "string" || !mongoose.isObjectIdOrHexString(accountId)) {
+    res.status(400).json({ message: "Invalid player account ID." });
+    return;
+  }
+
+  try {
+    const result = await savePlayerAccount(accountId, req.body ?? {}, req.user?.id);
+    res.status(result.status).json(result.body);
+  } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Could not update the player account." });
   }

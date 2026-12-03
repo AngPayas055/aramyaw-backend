@@ -5,7 +5,7 @@ import Division from "../models/Division.ts";
 import Team from "../models/Team.ts";
 import TeamJoinRequest from "../models/TeamJoinRequest.ts";
 import User, { type UserRole } from "../models/User.ts";
-import { ageAt } from "./player.controller.ts";
+import { ageAt } from "../services/playerStatus.ts";
 
 type JoinRequest = Request & {
   user?: { id: string; role: UserRole };
@@ -71,6 +71,11 @@ export async function createTeamJoinRequest(
     res.status(404).json({
       message: "Approved team not found in this season.",
     });
+    return;
+  }
+
+  if (player?.playingStatus === "banned" || player?.playingStatus === "suspended") {
+    res.status(403).json({ message: "Your playing status prevents you from joining a team." });
     return;
   }
 
@@ -242,8 +247,15 @@ export async function reviewTeamJoinRequest(
         { $currentDate: { updatedAt: true } },
         { returnDocument: "after", timestamps: false },
       )
-        .select("firstName lastName +birthDate identityVerifiedAt identityVerifiedBy")
+        .select("firstName lastName +birthDate playingStatus")
         .session(session);
+
+      if (account?.playingStatus === "banned" || account?.playingStatus === "suspended") {
+        return {
+          code: 409,
+          body: { message: "This player's playing status prevents them from joining a team." },
+        };
+      }
 
       if (!account?.birthDate) {
         return {
@@ -304,9 +316,6 @@ export async function reviewTeamJoinRequest(
         firstName: account.firstName,
         lastName: account.lastName,
         birthDate: account.birthDate,
-        verificationStatus: account.identityVerifiedAt ? "verified" : "unverified",
-        verifiedAt: account.identityVerifiedAt,
-        verifiedBy: account.identityVerifiedBy,
       });
 
       await rosterPlayer.save({ session });
@@ -394,11 +403,16 @@ export async function updateMyJerseyNumber(
   }
 
   try {
+    const account = await User.findById(req.user.id).select("playingStatus");
+    if (!account || account.playingStatus === "suspended" || account.playingStatus === "banned") {
+      res.status(403).json({ message: "You cannot edit your jersey number with your current playing status." });
+      return;
+    }
+
     const player = await Player.findOneAndUpdate(
       {
         team: teamId,
         userAccount: req.user.id,
-        playingStatus: { $nin: ["suspended", "banned"] },
       },
       jerseyNumber === null
         ? { $unset: { jerseyNumber: 1 } }

@@ -1,6 +1,5 @@
 import type { Request, Response } from "express";
 import User, { type IUser, type UserRole } from "../models/User.ts";
-import Player from "../models/Player.ts";
 
 type ProfileRequest = Request & {
   user?: { id: string; role: UserRole };
@@ -40,41 +39,28 @@ export async function playerProfile(
   }
 
   const filter = { _id: req.user.id, role: "player" as const };
-    const fields = "firstName lastName +birthDate identityVerifiedAt";
-    let player: IUser | null;
+  const fields = "firstName lastName +birthDate identityVerifiedAt";
+  let player: IUser | null;
 
-    const verifiedPlayer = await Player.findOne({
-      userAccount: req.user.id,
-      verificationStatus: "verified",
-    })
-      .sort({ verifiedAt: -1, _id: -1 })
-      .select("firstName lastName birthDate")
-      .lean();
+  if (req.method === "PATCH") {
+    const birthDate = req.body?.birthDate;
 
-    if (req.method === "PATCH") {
-      if (verifiedPlayer) {
-        res.status(403).json({
-          message: "Only admins can edit a verified player's first name, last name, and birthdate.",
-        });
-        return;
-      }
-      const birthDate = req.body?.birthDate;
-
-      if (!isValidBirthDate(birthDate)) {
-        res.status(400).json({
-          message: "Enter a valid birthdate in YYYY-MM-DD format that is today or earlier.",
-        });
-        return;
-      }
-
-      player = await User.findOneAndUpdate(
-        { ...filter, identityVerifiedAt: null },
-        { $set: { birthDate } },
-        { returnDocument: "after", includeResultMetadata: false },
-      ).select(fields);
-    } else {
-      player = await User.findOne(filter).select(fields);
+    if (!isValidBirthDate(birthDate)) {
+      res.status(400).json({
+        message: "Enter a valid birthdate in YYYY-MM-DD format that is today or earlier.",
+      });
+      return;
     }
+
+    player = await User.findOneAndUpdate(
+      { ...filter, identityVerifiedAt: null },
+      { $set: { birthDate } },
+      { returnDocument: "after", includeResultMetadata: false },
+    ).select(fields);
+  } else {
+    player = await User.findOne(filter).select(fields);
+  }
+
   if (
     !player &&
     req.method === "PATCH" &&
@@ -92,10 +78,10 @@ export async function playerProfile(
 
   res.set("Cache-Control", "no-store").json({
     profile: {
-      firstName: verifiedPlayer?.firstName ?? player.firstName,
-      lastName: verifiedPlayer?.lastName ?? player.lastName,
-      birthDate: verifiedPlayer?.birthDate ?? player.birthDate ?? null,
-      identityLocked: Boolean(verifiedPlayer || player.identityVerifiedAt),
+      firstName: player.firstName,
+      lastName: player.lastName,
+      birthDate: player.birthDate ?? null,
+      identityLocked: Boolean(player.identityVerifiedAt),
     },
   });
 }

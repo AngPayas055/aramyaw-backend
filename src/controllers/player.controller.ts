@@ -5,7 +5,10 @@ import Team from "../models/Team.ts";
 import Division from "../models/Division.ts";
 import Player from "../models/Player.ts";
 import PlayerPayment from "../models/PlayerPayment.ts";
-import User from "../models/User.ts";
+import User, { type IUser } from "../models/User.ts";
+import type { IPlayer } from "../models/Player.ts";
+import { accountStatusFields, ageAt, parsePlayerStatus, playerAccountStatus } from "../services/playerStatus.ts";
+import { savePlayerAccount } from "./adminPlayerAccount.controller.ts";
 
 type AuthRequest = Request & {
   user?: { id?: string };
@@ -47,21 +50,6 @@ function validDate(value: unknown): value is string {
     date.toISOString().slice(0, 10) === value &&
     date <= new Date()
   );
-}
-
-export function ageAt(birthDate: string, cutoff: Date): number {
-  const [year, month, day] = birthDate.split("-").map(Number);
-
-  let age = cutoff.getUTCFullYear() - year;
-
-  if (
-    cutoff.getUTCMonth() + 1 < month ||
-    (cutoff.getUTCMonth() + 1 === month && cutoff.getUTCDate() < day)
-  ) {
-    age--;
-  }
-
-  return age;
 }
 
 function parsePlayer(
@@ -137,14 +125,18 @@ async function getRosterWithPaymentStatus(team: {
     player.userAccount ? [player.userAccount] : [],
   );
 
-  const payments = await PlayerPayment.find({
-    player: { $in: accountIds },
-    season: team.season,
-    division: team.division,
-  })
-    .sort({ active: -1, createdAt: -1, _id: -1 })
-    .select("player status")
-    .lean();
+  const [payments, accounts] = await Promise.all([
+    PlayerPayment.find({
+      player: { $in: accountIds },
+      season: team.season,
+      division: team.division,
+    })
+      .sort({ active: -1, createdAt: -1, _id: -1 })
+      .select("player status")
+      .lean(),
+    User.find({ _id: { $in: accountIds }, role: "player" }).select(accountStatusFields).lean(),
+  ]);
+  const accountsById = new Map(accounts.map((account) => [String(account._id), account]));
 
   const latestPaymentByAccount = new Map<string, (typeof payments)[number]>();
 
@@ -157,6 +149,7 @@ async function getRosterWithPaymentStatus(team: {
 
   return players.map((player) => ({
     ...player.toObject(),
+    ...(player.userAccount && playerAccountStatus(accountsById.get(String(player.userAccount)))),
     registrationPaymentStatus: player.userAccount
       ? latestPaymentByAccount.get(String(player.userAccount))?.status ?? "unpaid"
       : null,
@@ -236,10 +229,12 @@ export async function updatePlayer(req: AuthRequest, res: Response) {
       return;
     }
 
-    if (
-      player.playingStatus === "suspended" ||
-      player.playingStatus === "banned"
-    ) {
+    const account = player.userAccount
+      ? await User.findById(player.userAccount).select(accountStatusFields)
+      : null;
+    const status = player.userAccount ? playerAccountStatus(account) : player;
+
+    if (status.playingStatus === "suspended" || status.playingStatus === "banned") {
       res.status(403).json({
         message:
           "This player is restricted. Contact an administrator to make changes.",
@@ -264,22 +259,12 @@ export async function updatePlayer(req: AuthRequest, res: Response) {
       return;
     }
 
-    if (
-      player.verificationStatus === "verified" &&
-      values.birthDate !== player.birthDate
-    ) {
-      res.status(403).json({
-        message: "Only an admin can change a verified player's birth date.",
-      });
-      return;
-    }
-    
     const identityChanged =
       player.firstName !== values.firstName ||
       player.lastName !== values.lastName ||
       player.birthDate !== values.birthDate;
 
-    if (player.verificationStatus === "verified" && identityChanged) {
+    if (status.verificationStatus === "verified" && identityChanged) {
       res.status(403).json({
         message: "Only admins can edit a verified player's first name, last name, and birthdate.",
       });
@@ -288,7 +273,7 @@ export async function updatePlayer(req: AuthRequest, res: Response) {
     player.jerseyNumber = values.jerseyNumber;
     await player.save();
 
-    res.json({ player });
+    res.json({ player: { ...player.toObject(), ...(player.userAccount && status) } });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Failed to update player." });
@@ -315,10 +300,12 @@ export async function deletePlayer(req: AuthRequest, res: Response) {
       return;
     }
 
-    if (
-      player.playingStatus === "suspended" ||
-      player.playingStatus === "banned"
-    ) {
+    const account = player.userAccount
+      ? await User.findById(player.userAccount).select(accountStatusFields)
+      : null;
+    const status = player.userAccount ? playerAccountStatus(account) : player;
+
+    if (status.playingStatus === "suspended" || status.playingStatus === "banned") {
       res.status(403).json({
         message:
           "Restricted players cannot be removed. Contact an administrator.",
@@ -388,79 +375,12 @@ export async function updatePlayerStatus(
     }
 
     const body: Record<string, unknown> = req.body ?? {};
-    const verificationStatus = body.verificationStatus;
-    const playingStatus = body.playingStatus;
-
-    if (
-      verificationStatus !== "unverified" &&
-      verificationStatus !== "verified"
-    ) {
-      res.status(400).json({
-        message: "Choose a valid verification status.",
-      });
+    const parsedStatus = parsePlayerStatus(body);
+    if (!parsedStatus.values) {
+      res.status(400).json({ message: parsedStatus.error });
       return;
     }
-
-    if (
-      playingStatus !== "allowed" &&
-      playingStatus !== "suspended" &&
-      playingStatus !== "banned"
-    ) {
-      res.status(400).json({
-        message: "Choose a valid playing status.",
-      });
-      return;
-    }
-
-    const reason =
-      typeof body.statusReason === "string"
-        ? body.statusReason.trim()
-        : "";
-
-    if (
-      reason.length > 500 ||
-      (playingStatus !== "allowed" && !reason)
-    ) {
-      res.status(400).json({
-        message:
-          "Suspended or banned players need a reason of up to 500 characters.",
-      });
-      return;
-    }
-
-    let suspensionUntil: string | undefined;
-
-    if (
-      playingStatus === "suspended" &&
-      body.suspensionUntil != null &&
-      body.suspensionUntil !== ""
-    ) {
-      const value = body.suspensionUntil;
-
-      if (
-        typeof value !== "string" ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(value)
-      ) {
-        res.status(400).json({
-          message: "Enter a valid suspension end date.",
-        });
-        return;
-      }
-
-      const date = new Date(`${value}T00:00:00Z`);
-
-      if (
-        Number.isNaN(date.getTime()) ||
-        date.toISOString().slice(0, 10) !== value
-      ) {
-        res.status(400).json({
-          message: "Enter a valid suspension end date.",
-        });
-        return;
-      }
-
-      suspensionUntil = value;
-    }
+    const { verificationStatus, ...playing } = parsedStatus.values;
 
     const team = await Team.findOne({
       _id: teamId,
@@ -481,6 +401,20 @@ export async function updatePlayerStatus(
       res.status(404).json({ message: "Player not found." });
       return;
     }
+    if (player.userAccount) {
+      const result = await savePlayerAccount(player.userAccount, body, adminId);
+      if (result.status !== 200) {
+        res.status(result.status).json(result.body);
+        return;
+      }
+      const { _id, ...account } = result.body.account;
+      res.json({
+        message: "Player status updated.",
+        player: { ...player.toObject(), ...account },
+      });
+      return;
+    }
+
     const firstName = body.firstName === undefined
       ? player.firstName
       : typeof body.firstName === "string" ? body.firstName.trim() : "";
@@ -541,38 +475,8 @@ export async function updatePlayerStatus(
     }
 
     player.verificationStatus = verificationStatus;
-    player.playingStatus = playingStatus;
-    player.statusReason =
-      playingStatus === "allowed" ? undefined : reason;
-    player.suspensionUntil = suspensionUntil;
-    player.statusUpdatedBy = reviewer;
-    player.statusUpdatedAt = now;
-
-    await mongoose.connection.transaction(async (session) => {
-      if (player.userAccount) {
-        const account = await User.findOne({
-          _id: player.userAccount,
-          role: "player",
-        }).session(session);
-
-        if (account) {
-          if (verificationStatus === "verified") {
-            account.firstName = player.firstName;
-            account.lastName = player.lastName;
-            account.birthDate = player.birthDate;
-            account.identityVerifiedAt ??= player.verifiedAt ?? now;
-            account.identityVerifiedBy ??= player.verifiedBy ?? reviewer;
-          } else if (player.isModified("verificationStatus")) {
-            account.identityVerifiedAt = undefined;
-            account.identityVerifiedBy = undefined;
-          }
-
-          await account.save({ session });
-        }
-      }
-
-      await player.save({ session });
-    });
+    player.set({ ...playing, statusUpdatedBy: reviewer, statusUpdatedAt: now });
+    await player.save();
 
     res.json({
       message: "Player status updated.",
@@ -638,11 +542,6 @@ export async function listSeasonPlayersForAdmin(req: Request, res: Response) {
 
     const filters = {
       team: { $in: eligibleTeams.map((team) => team._id) },
-      ...(playingStatus === "allowed"
-      ? ({ playingStatus: { $in: ["allowed", null] } } as const)
-      : playingStatus === "suspended" || playingStatus === "banned"
-        ? ({ playingStatus } as const)
-        : {}),
       ...(pattern
         ? {
             $or: [
@@ -678,23 +577,62 @@ export async function listSeasonPlayersForAdmin(req: Request, res: Response) {
         : {}),
     };
 
-    const [rows, total] = await Promise.all([
-      Player.find(filters)
-        .sort({ lastName: 1, firstName: 1, _id: 1 })
-        .skip((page - 1) * pageSize)
-        .limit(pageSize)
-        .lean(),
-      Player.countDocuments(filters),
+    const statusMatch = playingStatus ? [{
+      $match: {
+        $expr: {
+          $eq: [
+            {
+              $cond: [
+                { $ifNull: ["$userAccount", false] },
+                { $ifNull: [{ $first: "$accountStatus.playingStatus" }, "allowed"] },
+                { $ifNull: ["$playingStatus", "allowed"] },
+              ],
+            },
+            playingStatus,
+          ],
+        },
+      },
+    }] : [];
+
+    const [{ rows, count }] = await Player.aggregate<{
+      rows: Array<IPlayer & { accountStatus: IUser[] }>;
+      count: Array<{ total: number }>;
+    }>([
+      { $match: filters },
+      {
+        $lookup: {
+          from: User.collection.name,
+          localField: "userAccount",
+          foreignField: "_id",
+          pipeline: [
+            { $match: { role: "player" } },
+            { $project: Object.fromEntries(accountStatusFields.split(" ").map((field) => [field, 1])) },
+          ],
+          as: "accountStatus",
+        },
+      },
+      ...statusMatch,
+      {
+        $facet: {
+          rows: [
+            { $sort: { lastName: 1, firstName: 1, _id: 1 } },
+            { $skip: (page - 1) * pageSize },
+            { $limit: pageSize },
+          ],
+          count: [{ $count: "total" }],
+        },
+      },
     ]);
 
     res.json({
-      total,
+      total: count[0]?.total ?? 0,
       divisions: [...divisions.values()],
-      players: rows.flatMap((player) => {
+      players: rows.flatMap(({ accountStatus, ...player }) => {
         const team = teamsById.get(String(player.team));
         if (!team) return [];
         return [{
           ...player,
+          ...(player.userAccount && playerAccountStatus(accountStatus[0])),
           teamId: String(team._id),
           teamName: team.name,
           teamStatus: team.status,

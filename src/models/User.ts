@@ -2,6 +2,7 @@ import mongoose, { Schema } from "mongoose";
 import type { Document, Model } from "mongoose";
 
 export type UserRole = "user" | "admin" | "player";
+export type PlayingStatus = "allowed" | "suspended" | "banned";
 
 export interface IUser extends Document {
   firstName: string;
@@ -18,6 +19,11 @@ export interface IUser extends Document {
   resetPasswordExpires?: Date;
   identityVerifiedAt?: Date;
   identityVerifiedBy?: mongoose.Types.ObjectId;
+  playingStatus?: PlayingStatus;
+  statusReason?: string;
+  suspensionUntil?: string;
+  statusUpdatedBy?: mongoose.Types.ObjectId;
+  statusUpdatedAt?: Date;
 }
 
 const userSchema = new Schema<IUser>(
@@ -78,6 +84,11 @@ const userSchema = new Schema<IUser>(
       select: false,
     },
     identityVerifiedAt: Date,
+    playingStatus: { type: String, enum: ["allowed", "suspended", "banned"] },
+    statusReason: { type: String, trim: true, maxlength: 500 },
+    suspensionUntil: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
+    statusUpdatedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    statusUpdatedAt: Date,
     identityVerifiedBy: {
       type: Schema.Types.ObjectId,
       ref: "User",

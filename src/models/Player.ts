@@ -8,8 +8,8 @@ export interface IPlayer extends Document {
   lastName: string;
   birthDate: string;
   jerseyNumber?: number;
-  verificationStatus: "unverified" | "verified";
-  playingStatus: "allowed" | "suspended" | "banned";
+  verificationStatus?: "unverified" | "verified";
+  playingStatus?: "allowed" | "suspended" | "banned";
   statusReason?: string;
   suspensionUntil?: string;
   verifiedBy?: Types.ObjectId;
@@ -56,14 +56,10 @@ const playerSchema = new Schema<IPlayer>(
     verificationStatus: {
       type: String,
       enum: ["unverified", "verified"],
-      default: "unverified",
-      required: true,
     },
     playingStatus: {
       type: String,
       enum: ["allowed", "suspended", "banned"],
-      default: "allowed",
-      required: true,
     },
     statusReason: {
       type: String,
