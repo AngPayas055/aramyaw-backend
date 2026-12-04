@@ -10,6 +10,7 @@ import {
   getMyTeams,
   getSeasonTeams,
   reviewTeam,
+  updateTeamDetails,
 } from "../controllers/team.controller.ts";
 import { authenticateToken } from "../middleware/jwt.ts";
 import { requireAdmin } from "../middleware/requireAdmin.ts";
@@ -44,6 +45,7 @@ router.delete(
 
 router.get("/mine", authenticateToken, getMyTeams);
 router.get("/joinable", authenticateToken, listJoinableTeams);
+router.patch("/:teamId", authenticateToken, updateTeamDetails);
 
 router
   .route("/")

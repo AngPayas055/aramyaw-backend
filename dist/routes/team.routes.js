@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { createTeamJoinRequest, listJoinableTeams, listPendingTeamJoinRequests, reviewTeamJoinRequest, } from "../controllers/teamJoinRequest.controller.js";
-import { createTeam, getMyTeams, getSeasonTeams, reviewTeam, } from "../controllers/team.controller.js";
+import { createTeam, getMyTeams, getSeasonTeams, reviewTeam, updateTeamDetails, } from "../controllers/team.controller.js";
 import { authenticateToken } from "../middleware/jwt.js";
 import { requireAdmin } from "../middleware/requireAdmin.js";
 import { listPlayers, updatePlayer, deletePlayer, listTeamPlayersForAdmin, updatePlayerStatus } from "../controllers/player.controller.js";
@@ -11,6 +11,7 @@ router.patch("/:teamId/players/:playerId", authenticateToken, updatePlayer);
 router.delete("/:teamId/players/:playerId", authenticateToken, deletePlayer);
 router.get("/mine", authenticateToken, getMyTeams);
 router.get("/joinable", authenticateToken, listJoinableTeams);
+router.patch("/:teamId", authenticateToken, updateTeamDetails);
 router
     .route("/")
     .post(authenticateToken, createTeam)

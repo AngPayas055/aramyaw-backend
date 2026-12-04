@@ -119,6 +119,50 @@ export async function getMyTeams(req, res) {
         handleError(error, res);
     }
 }
+export async function updateTeamDetails(req, res) {
+    try {
+        const managerId = req.user?.id;
+        if (!managerId) {
+            res.status(401).json({ message: "Authentication required." });
+            return;
+        }
+        const { seasonId, teamId } = req.params;
+        if (!mongoose.isObjectIdOrHexString(seasonId) ||
+            !mongoose.isObjectIdOrHexString(teamId)) {
+            res.status(400).json({ message: "Invalid season or team ID." });
+            return;
+        }
+        const { name, barangay, coach, assistantCoach = "", notes = "" } = req.body ?? {};
+        const { firstName, lastName, email, contactNumber } = coach ?? {};
+        const fields = [
+            name, barangay, firstName, lastName, email, contactNumber, assistantCoach, notes,
+        ];
+        if (fields.some((value) => typeof value !== "string")) {
+            res.status(400).json({ message: "Enter the team and coach details as text." });
+            return;
+        }
+        const team = await Team.findOneAndUpdate({ _id: teamId, season: seasonId, manager: managerId }, {
+            $set: {
+                name,
+                barangay,
+                "coach.firstName": firstName,
+                "coach.lastName": lastName,
+                "coach.email": email,
+                "coach.contactNumber": contactNumber,
+                assistantCoach,
+                notes,
+            },
+        }, { returnDocument: "after", runValidators: true }).select("name barangay coach assistantCoach notes");
+        if (!team) {
+            res.status(404).json({ message: "Team not found in your registrations." });
+            return;
+        }
+        res.json({ message: "Team details updated.", team });
+    }
+    catch (error) {
+        handleError(error, res);
+    }
+}
 export async function getSeasonTeams(req, res) {
     try {
         const { seasonId } = req.params;
