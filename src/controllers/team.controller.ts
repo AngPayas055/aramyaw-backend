@@ -5,12 +5,15 @@ import Team from "../models/Team.ts";
 import Season from "../models/Season.ts";
 import Division from "../models/Division.ts";
 import Payment from "../models/Payment.ts";
+import { sendTeamRegistrationEmail } from "../services/teamRegistrationEmail.ts";
 import { getTeamPaymentSummary } from "./team-payment-summary.ts";
 
 type AuthenticatedRequest = Request & {
   user?: {
     id?: string;
     role?: string;
+    firstName: string;
+    lastName: string;
   };
 };
 
@@ -143,6 +146,16 @@ export async function createTeam(
       message: "Team registration submitted for review.",
       team,
     });
+
+    if (req.user && req.user.role !== "admin") {
+      void sendTeamRegistrationEmail(team, {
+        manager: `${req.user.firstName} ${req.user.lastName}`,
+        league: season.name,
+        division: division.name,
+      }).catch((error: unknown) => {
+        console.error("Failed to email admins for team registration", team.id, error);
+      });
+    }
   } catch (error) {
     handleError(error, res);
   }

@@ -3,6 +3,7 @@ import Team from "../models/Team.js";
 import Season from "../models/Season.js";
 import Division from "../models/Division.js";
 import Payment from "../models/Payment.js";
+import { sendTeamRegistrationEmail } from "../services/teamRegistrationEmail.js";
 import { getTeamPaymentSummary } from "./team-payment-summary.js";
 function handleError(error, res) {
     if (error instanceof mongoose.Error.ValidationError ||
@@ -94,6 +95,15 @@ export async function createTeam(req, res) {
             message: "Team registration submitted for review.",
             team,
         });
+        if (req.user && req.user.role !== "admin") {
+            void sendTeamRegistrationEmail(team, {
+                manager: `${req.user.firstName} ${req.user.lastName}`,
+                league: season.name,
+                division: division.name,
+            }).catch((error) => {
+                console.error("Failed to email admins for team registration", team.id, error);
+            });
+        }
     }
     catch (error) {
         handleError(error, res);
