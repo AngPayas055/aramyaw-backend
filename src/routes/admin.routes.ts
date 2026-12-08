@@ -4,7 +4,7 @@ import {
   listPlayerAccounts,
   verifyPlayerAccount,
 } from "../controllers/adminPlayerAccount.controller.ts";
-import { getAdminDashboard } from "../controllers/admin.controller.ts";
+import { getAdminDashboard, listUserAccounts } from "../controllers/admin.controller.ts";
 import { authenticateToken } from "../middleware/jwt.ts";
 import { requireAdmin } from "../middleware/requireAdmin.ts";
 import { getAdminPayments } from "../controllers/admin-payment.controller.ts";
@@ -14,6 +14,8 @@ import {
 } from "../controllers/adminPlayerPayment.controller.ts";
 
 const router = Router();
+
+router.get("/users", authenticateToken, requireAdmin, listUserAccounts);
 
 router.get(
   "/dashboard",
