@@ -17,24 +17,24 @@ export function isDuplicateKey(error: unknown) {
     "code" in error && error.code === 11000;
 }
 
-function codeDigest(email: string, code: string) {
+function codeDigest(key: string, scope: string, code: string) {
   const secret = process.env.JWT_SECRET;
   if (!secret) throw new Error("JWT_SECRET is not configured.");
 
   return createHmac("sha256", secret)
-    .update(JSON.stringify(["signup-email", email, code]))
+    .update(JSON.stringify([scope, key, code]))
     .digest("hex");
 }
 
-export async function issueSignupCode(email: string) {
+async function issueCode(key: string, scope: string) {
   const code = randomInt(1_000_000).toString().padStart(6, "0");
-  const digest = codeDigest(email, code);
+  const digest = codeDigest(key, scope, code);
   const now = Date.now();
   const expiresAt = new Date(now + codeLifetimeMs);
 
   try {
     await SignupCode.updateOne(
-      { _id: email, resendAfter: { $lte: new Date(now) } },
+      { _id: key, resendAfter: { $lte: new Date(now) } },
       {
         $set: {
           digest,
@@ -46,21 +46,21 @@ export async function issueSignupCode(email: string) {
       { upsert: true },
     );
   } catch (error) {
-    // An active cooldown makes the upsert collide with the existing email ID.
+    // An active cooldown makes the upsert collide with the existing challenge ID.
     if (isDuplicateKey(error)) return null;
     throw error;
   }
 
   return {
     code,
-    discard: () => SignupCode.deleteOne({ _id: email, digest, expiresAt }),
+    discard: () => SignupCode.deleteOne({ _id: key, digest, expiresAt }),
   };
 }
 
-export async function consumeSignupCode(email: string, code: string) {
-  const digest = codeDigest(email, code);
+async function consumeCode(key: string, scope: string, code: string) {
+  const digest = codeDigest(key, scope, code);
   const active = {
-    _id: email,
+    _id: key,
     expiresAt: { $gt: new Date() },
     attempts: { $lt: maxAttempts },
   };
@@ -74,9 +74,25 @@ export async function consumeSignupCode(email: string, code: string) {
   if (!challenge || challenge.digest !== digest) return false;
 
   const result = await SignupCode.deleteOne({
-    _id: email,
+    _id: key,
     digest,
     expiresAt: { $eq: challenge.expiresAt, $gt: new Date() },
   });
   return result.deletedCount === 1;
+}
+
+export function issueSignupCode(email: string) {
+  return issueCode(email, "signup-email");
+}
+
+export function consumeSignupCode(email: string, code: string) {
+  return consumeCode(email, "signup-email", code);
+}
+
+export function issuePlayerDeletionCode(adminId: string, target: string) {
+  return issueCode(`player-deletion:${adminId}`, target);
+}
+
+export function consumePlayerDeletionCode(adminId: string, target: string, code: string) {
+  return consumeCode(`player-deletion:${adminId}`, target, code);
 }

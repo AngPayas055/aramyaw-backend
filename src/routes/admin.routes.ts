@@ -5,6 +5,7 @@ import {
   verifyPlayerAccount,
 } from "../controllers/adminPlayerAccount.controller.ts";
 import { getAdminDashboard, listUserAccounts } from "../controllers/admin.controller.ts";
+import { deletePlayerAsAdmin, sendPlayerDeletionCode } from "../controllers/adminPlayerDeletion.controller.ts";
 import { authenticateToken } from "../middleware/jwt.ts";
 import { requireAdmin } from "../middleware/requireAdmin.ts";
 import { getAdminPayments } from "../controllers/admin-payment.controller.ts";
@@ -65,5 +66,8 @@ router.patch(
   requireAdmin,
   editPlayerAccount,
 );
+
+router.post("/player-deletions/:kind/:id/code", authenticateToken, requireAdmin, sendPlayerDeletionCode);
+router.delete("/player-deletions/:kind/:id", authenticateToken, requireAdmin, deletePlayerAsAdmin);
 
 export default router;

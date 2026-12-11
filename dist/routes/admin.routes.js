@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { editPlayerAccount, listPlayerAccounts, verifyPlayerAccount, } from "../controllers/adminPlayerAccount.controller.js";
 import { getAdminDashboard, listUserAccounts } from "../controllers/admin.controller.js";
+import { deletePlayerAsAdmin, sendPlayerDeletionCode } from "../controllers/adminPlayerDeletion.controller.js";
 import { authenticateToken } from "../middleware/jwt.js";
 import { requireAdmin } from "../middleware/requireAdmin.js";
 import { getAdminPayments } from "../controllers/admin-payment.controller.js";
@@ -14,4 +15,6 @@ router.patch("/player-payments/:paymentId/review", authenticateToken, requireAdm
 router.get("/player-accounts", authenticateToken, requireAdmin, listPlayerAccounts);
 router.patch("/player-accounts/:accountId/verify", authenticateToken, requireAdmin, verifyPlayerAccount);
 router.patch("/player-accounts/:accountId", authenticateToken, requireAdmin, editPlayerAccount);
+router.post("/player-deletions/:kind/:id/code", authenticateToken, requireAdmin, sendPlayerDeletionCode);
+router.delete("/player-deletions/:kind/:id", authenticateToken, requireAdmin, deletePlayerAsAdmin);
 export default router;
