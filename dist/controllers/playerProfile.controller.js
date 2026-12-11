@@ -29,7 +29,7 @@ async function accountProfile(req, res, role) {
     }
     const filter = { _id: req.user.id, role };
     const basicFields = "firstName lastName contactNumber +birthDate";
-    const fields = isPlayer ? `${basicFields} identityVerifiedAt playingStatus suspensionUntil` : basicFields;
+    const fields = isPlayer ? `${basicFields} identityVerifiedAt playingStatus statusReason suspensionUntil` : basicFields;
     let player;
     if (req.method === "PATCH") {
         const { firstName, lastName, birthDate, contactNumber } = req.body ?? {};
@@ -91,6 +91,9 @@ async function accountProfile(req, res, role) {
             ...(isPlayer && {
                 identityLocked: Boolean(player.identityVerifiedAt),
                 playingStatus: player.playingStatus ?? "allowed",
+                statusReason: player.playingStatus === "banned" || player.playingStatus === "suspended"
+                    ? player.statusReason
+                    : undefined,
                 suspensionUntil: player.playingStatus === "suspended" ? player.suspensionUntil : undefined,
             }),
         },
