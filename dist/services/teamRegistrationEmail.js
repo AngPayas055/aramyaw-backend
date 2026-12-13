@@ -10,6 +10,21 @@ const htmlEntities = {
 function escapeHtml(value) {
     return value.replace(/[&<>"']/g, (character) => htmlEntities[character]);
 }
+export async function sendTeamJoinRequestEmail(team, playerName) {
+    const manager = await User.findOne({
+        _id: team.manager,
+        role: "user",
+        isActive: { $ne: false },
+    }).select("email").lean();
+    if (!manager?.email)
+        return;
+    const frontendUrl = process.env.FRONTEND_URL;
+    if (!frontendUrl)
+        throw new Error("FRONTEND_URL is not configured.");
+    const reviewUrl = new URL(`/manager/teams/${team._id}`, frontendUrl);
+    await sendCommonEmail([manager.email], "New player join request pending review", `<p>${escapeHtml(playerName)} requested to join ${escapeHtml(team.name)}.</p>
+    <p><a href="${escapeHtml(reviewUrl.href)}">Review join requests</a></p>`);
+}
 export async function sendTeamRegistrationEmail(team, details) {
     const admins = await User.find({ role: "admin", isActive: { $ne: false } })
         .select("email")

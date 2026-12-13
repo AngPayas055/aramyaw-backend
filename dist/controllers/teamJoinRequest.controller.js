@@ -5,6 +5,7 @@ import Team from "../models/Team.js";
 import TeamJoinRequest from "../models/TeamJoinRequest.js";
 import User, {} from "../models/User.js";
 import { ageAt } from "../services/playerStatus.js";
+import { sendTeamJoinRequestEmail } from "../services/teamRegistrationEmail.js";
 export async function listJoinableTeams(req, res) {
     if (req.user?.role !== "player") {
         res.status(403).json({ message: "Player access required." });
@@ -41,7 +42,7 @@ export async function createTeamJoinRequest(req, res) {
             _id: teamId,
             season: seasonId,
             status: "approved",
-        }).select("division"),
+        }).select("division manager name"),
         User.findOne({ _id: req.user.id, role: "player" }).select("+birthDate"),
     ]);
     if (!team) {
@@ -91,6 +92,10 @@ export async function createTeamJoinRequest(req, res) {
             player: req.user.id,
         });
         res.status(201).json({ joinRequest });
+        void sendTeamJoinRequestEmail(team, `${player.firstName} ${player.lastName}`)
+            .catch((error) => {
+            console.error("Failed to email manager for join request", joinRequest.id, error);
+        });
     }
     catch (error) {
         if (error instanceof mongoose.mongo.MongoServerError && error.code === 11000) {
