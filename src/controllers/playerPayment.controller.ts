@@ -6,6 +6,7 @@ import Payment from "../models/Payment.ts";
 import Player from "../models/Player.ts";
 import PlayerPayment from "../models/PlayerPayment.ts";
 import Team from "../models/Team.ts";
+import TeamReceipt from "../models/TeamReceipt.ts";
 import type { UserRole } from "../models/User.ts";
 
 type PlayerPaymentRequest = Request & {
@@ -97,7 +98,7 @@ export async function submitPlayerPayment(
       active: true,
     });
 
-    if (existingTeamPayment) {
+    if (existingTeamPayment || (method === "gcash" && await TeamReceipt.exists({ referenceNumber: reference }))) {
       res.status(409).json({ message: "This payment reference is already in use." });
       return;
     }
@@ -117,6 +118,11 @@ export async function submitPlayerPayment(
       paidAt: paymentDate,
     });
 
+    if (method === "gcash" && await TeamReceipt.exists({ referenceNumber: reference })) {
+      await payment.deleteOne();
+      res.status(409).json({ message: "This payment reference is already in use." });
+      return;
+    }
     res.status(201).json({ payment });
   } catch (error) {
     if (error instanceof mongoose.mongo.MongoServerError && error.code === 11000) {

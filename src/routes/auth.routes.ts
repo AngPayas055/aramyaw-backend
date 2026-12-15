@@ -9,6 +9,8 @@ import {
 } from "../controllers/auth.controller.ts";
 import { managerProfile, playerProfile } from "../controllers/playerProfile.controller.ts";
 import { authenticateToken } from "../middleware/jwt.ts";
+import { requireAdmin } from "../middleware/requireAdmin.ts";
+import { listReceipts, recordReceipt } from "../controllers/teamReceipt.controller.ts";
 import {
   getMyPlayerPayment,
   submitPlayerPayment,
@@ -38,4 +40,7 @@ router.patch(
   authenticateToken,
   updateMyJerseyNumber,
 );
+router.route("/teams/:teamId/receipts")
+  .get(authenticateToken, listReceipts)
+  .post(authenticateToken, requireAdmin, recordReceipt);
 export default router;

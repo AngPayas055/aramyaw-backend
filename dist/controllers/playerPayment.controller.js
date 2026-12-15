@@ -4,6 +4,7 @@ import Payment from "../models/Payment.js";
 import Player from "../models/Player.js";
 import PlayerPayment from "../models/PlayerPayment.js";
 import Team from "../models/Team.js";
+import TeamReceipt from "../models/TeamReceipt.js";
 export async function submitPlayerPayment(req, res) {
     if (req.user?.role !== "player") {
         res.status(403).json({ message: "Player access required." });
@@ -66,7 +67,7 @@ export async function submitPlayerPayment(req, res) {
             referenceNumber: reference,
             active: true,
         });
-        if (existingTeamPayment) {
+        if (existingTeamPayment || (method === "gcash" && await TeamReceipt.exists({ referenceNumber: reference }))) {
             res.status(409).json({ message: "This payment reference is already in use." });
             return;
         }
@@ -83,6 +84,11 @@ export async function submitPlayerPayment(req, res) {
             expectedAmountCentavos: fee,
             paidAt: paymentDate,
         });
+        if (method === "gcash" && await TeamReceipt.exists({ referenceNumber: reference })) {
+            await payment.deleteOne();
+            res.status(409).json({ message: "This payment reference is already in use." });
+            return;
+        }
         res.status(201).json({ payment });
     }
     catch (error) {
